@@ -874,7 +874,8 @@ fn device_page(ui: &mut Ui, view: &View<'_>) {
         );
         let Some(device) = device else { continue };
         let model = model_name(device);
-        let chip_galley = painter.layout_no_wrap(model.clone(), font(12.0), LINK);
+        // Each cell ends before the next column, whatever the OS calls the camera.
+        let chip_galley = one_line(painter, &model, 12.0, LINK, 102.0 - 14.0 - 8.0 - 12.0);
         let chip = Rect::from_min_size(
             pos2(row_rect.left() + 14.0, y - 13.0),
             vec2(chip_galley.size().x + 12.0, 26.0),
@@ -890,11 +891,10 @@ fn device_page(ui: &mut Ui, view: &View<'_>) {
             chip_galley,
             LINK,
         );
-        painter.text(
-            pos2(row_rect.left() + 102.0, y),
-            Align2::LEFT_CENTER,
-            &model,
-            font(15.0),
+        let name_galley = one_line(painter, &model, 15.0, TEXT, 248.0 - 102.0 - 10.0);
+        painter.galley(
+            pos2(row_rect.left() + 102.0, y - name_galley.size().y / 2.0),
+            name_galley,
             TEXT,
         );
         painter.text(
@@ -924,12 +924,32 @@ fn device_page(ui: &mut Ui, view: &View<'_>) {
     ui.allocate_rect(area, Sense::hover());
 }
 
-/// "OBSBOT Tiny 3 Lite StreamCamera" -> "Tiny 3 Lite".
+/// Text on one line, cut with an ellipsis where it would pass `width`.
+fn one_line(
+    painter: &egui::Painter,
+    text: &str,
+    size: f32,
+    color: Color32,
+    width: f32,
+) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::simple_singleline(text.into(), font(size), color);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width);
+    painter.layout_job(job)
+}
+
+/// The known model's name, else the OS name without the parts the OS adds:
+/// "OBSBOT Tiny 3 Lite StreamCamera" (Windows) and
+/// "OBSBOT Tiny 3 Lite: OBSBOT Tiny" (Linux) -> "Tiny 3 Lite".
 fn model_name(device: &DeviceInfo) -> String {
-    let name = device.name.trim();
+    if let Some(model) = device.model() {
+        return model.name.to_string();
+    }
+    let full = device.name.trim();
+    // V4L2 appends the USB interface name after a colon.
+    let name = full.split(": ").next().unwrap_or(full).trim();
     let name = name.strip_prefix("OBSBOT ").unwrap_or(name);
-    let name = name.strip_suffix(" StreamCamera").unwrap_or(name);
-    name.to_string()
+    let name = name.strip_suffix(" StreamCamera").unwrap_or(name).trim();
+    if name.is_empty() { full } else { name }.to_string()
 }
 
 // ---- OSC ----------------------------------------------------------------------
@@ -1370,4 +1390,52 @@ fn map_key(key: egui::Key) -> Option<Key> {
             return (1..=24).contains(&n).then_some(Key::F(n));
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::camera::OBSBOT_USB_VENDOR_ID;
+
+    fn named(name: &str, product: Option<u16>) -> String {
+        model_name(&DeviceInfo {
+            name: name.into(),
+            id: String::new(),
+            usb_vendor_id: product.map(|_| OBSBOT_USB_VENDOR_ID),
+            usb_product_id: product,
+        })
+    }
+
+    #[test]
+    fn device_list_shows_the_model_without_os_additions() {
+        for name in [
+            "OBSBOT Tiny 3 Lite: OBSBOT Tiny",
+            "OBSBOT Tiny 3 Lite StreamCamera",
+            "OBSBOT Tiny 3 Lite",
+        ] {
+            assert_eq!(named(name, None), "Tiny 3 Lite");
+            assert_eq!(named(name, Some(0xff04)), "Tiny 3 Lite");
+        }
+        assert_eq!(named("", Some(0xff04)), "Tiny 3 Lite");
+        assert_eq!(named("HD Webcam: HD Webcam", None), "HD Webcam");
+        assert_eq!(named(": odd", None), ": odd");
+        assert_eq!(named("", None), "");
+    }
+
+    #[test]
+    fn device_list_text_stays_inside_its_column() {
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let painter = ui.painter();
+            let long = "A camera with a very long name\nand a second line ".repeat(8);
+            let galley = one_line(painter, &long, 15.0, TEXT, 136.0);
+            assert!(galley.size().x <= 136.0, "{}", galley.size().x);
+            assert_eq!(galley.rows.len(), 1);
+            assert!(galley.elided);
+            assert!(!one_line(painter, "Tiny 3 Lite", 15.0, TEXT, 136.0).elided);
+            assert!(!one_line(painter, "Tiny 3 Lite", 12.0, LINK, 68.0).elided);
+        });
+        // egui asserts that texture updates are not dropped unseen.
+        output.textures_delta.clear();
+    }
 }

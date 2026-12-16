@@ -26,8 +26,7 @@ General), Close the Software, Starts Automatically, Sticky on Top.
 | 2 | **Device Initial State** (power-on gimbal position and zoom, Zero button, optional power-on tracking, AI mode, focus, exposure, WB, image values) | More tab, top | missing | Needs captures of *Done* with each checkbox. Probably stored on the camera. |
 | 3 | **Direct Phone Connection** switch | More tab | missing | Changes how the camera presents itself; capture and test carefully (camera may re-enumerate). |
 | 4 | **Lock: disable all gestures and voice at once** | Lite Mode preview bar | missing | Probably several existing writes in a row; check with a capture whether it is one message. |
-| 5 | **Hotkeys that are listed but disabled** | Settings → Global Hotkeys | 15 of 30 work | Not working yet: PiP1/2, Gimbal up/down/left/right, AI lock, Upper Body, Close-up, Headless, Lower Body, Group, Hand Tracking, Desk Mode, Whiteboard. The camera commands for most already exist in Gimbly. |
-| 6 | **Hotkeys Gimbly does not list** | same | missing | Device Status, View 65°/78°/86°, Full Body, Voice Tracking, Tracking Speed Slow/Standard/Fast, Single Subject, Start/Stop Preview / ISO / High Frame Rate Recording. Gimbly's list also has Snapshot, Desk Mode and Whiteboard, which this OBSBOT Center version does not show for the Tiny 3 Lite. |
+| 5 | **Hotkeys that are listed but disabled** | Settings → Global Hotkeys | OBSBOT Center's list and defaults since 2026-12-16; all work except PiP1/2 and Preview/ISO Recording | Those wait for PiP (low priority) and items 8 and 9. Behavior: [clean-room/2026-12-16-global-hotkeys.md](clean-room/2026-12-16-global-hotkeys.md). Gimbly keeps its own Snapshot shortcut. |
 | 7 | **Feedback / Export Log** | More tab, General Settings | Software Log disabled | Gimbly-side log file and an "open folder" button are enough; no OBSBOT service. |
 
 ## Missing: app-only, reasonable for Gimbly
@@ -67,6 +66,6 @@ effects or paid OBSBOT services and conflict with "stay light".
 
 ## Suggested order
 
-1 → 5 → 8 → 2 → 4 → 3 → 6 → 13 → 14, then the rest. Items 1, 5 and 8 need no
+1 → 5 → 8 → 2 → 4 → 3 → 13 → 14, then the rest. Items 1, 5 and 8 need no
 new camera research or only a short capture; 2, 3 and 4 need a full
 research loop.

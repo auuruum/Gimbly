@@ -8,7 +8,7 @@ mod view_white_balance;
 
 use crate::branding::Branding;
 use crate::camera::{
-    self, AiMode, AutoZoom, CaptureConfig, Command, DeviceInfo, FOCUS_MAX, Feature, FocusMode,
+    self, AiMode, AutoZoom, CaptureConfig, Command, DeviceInfo, FOCUS_MAX, Feature, FocusMode, Fov,
     GimbalCommand, ObjectFraming, PreviewFrame, Session, SessionState, SessionStatus, TrackingMode,
     TrackingSpeed,
 };
@@ -40,6 +40,40 @@ const HIGH_FPS_NOTES: &str = "High-fps Recording\n\n\
 const LOW_RES_NOTE: &str = "720P 120 has a lower resolution, so the preview looks softer while \
     recording. The preview resolution comes back when the recording stops.";
 const TOAST_FOR: Duration = Duration::from_secs(6);
+/// How fast a held Zoom in/out shortcut zooms, in ratio per second.
+// shortcut: estimated from video frames (a 1 s hold went from 1.0x to about
+// 2x in OBSBOT Center); measure the ratio over time if it feels off.
+const HOTKEY_ZOOM_RATE: f32 = 1.0;
+
+/// Zoom and gimbal shortcuts being held; OBSBOT Center acts while they are
+/// down (`docs/clean-room/2026-12-16-global-hotkeys.md`).
+#[derive(Default)]
+struct HeldHotkeys {
+    /// Held gimbal directions, as `Gimbal*` actions.
+    gimbal: Vec<HotkeyAction>,
+    /// When the last gimbal speed went out, to repeat it like the joystick.
+    gimbal_sent: Option<Instant>,
+    /// Held zoom direction (1 in, -1 out) and when the zoom last stepped.
+    zoom: Option<(f32, Instant)>,
+}
+
+/// Joystick-style offset (x right, y down) for the held gimbal directions.
+fn held_offset(held: &[HotkeyAction]) -> Vec2 {
+    held.iter()
+        .map(|action| match action {
+            HotkeyAction::GimbalUp => vec2(0.0, -1.0),
+            HotkeyAction::GimbalDown => vec2(0.0, 1.0),
+            HotkeyAction::GimbalLeft => vec2(-1.0, 0.0),
+            HotkeyAction::GimbalRight => vec2(1.0, 0.0),
+            _ => Vec2::ZERO,
+        })
+        .fold(Vec2::ZERO, |sum, v| sum + v)
+}
+
+/// What a "…/Cancel" shortcut picks: `target`, or `off` when it already runs.
+fn toggled<T: PartialEq + Copy>(current: Option<T>, target: T, off: T) -> T {
+    if current == Some(target) { off } else { target }
+}
 
 /// Where a snapshot was saved, or why it failed.
 type SnapshotResult = Result<PathBuf, String>;
@@ -112,6 +146,7 @@ pub struct GimblyApp {
     hotkeys_paused: bool,
     /// Registrations are dropped while a new shortcut is being recorded.
     hotkeys_suspended: bool,
+    held: HeldHotkeys,
 }
 
 impl GimblyApp {
@@ -178,6 +213,7 @@ impl GimblyApp {
             hotkeys: None,
             hotkeys_paused: false,
             hotkeys_suspended: false,
+            held: HeldHotkeys::default(),
         };
         app.publish_virtual_camera_format();
         app.refresh_devices(&cc.egui_ctx);
@@ -219,6 +255,8 @@ impl GimblyApp {
     /// (Re)registers global shortcuts from the current settings.
     fn refresh_hotkeys(&mut self, ctx: &egui::Context) {
         self.hotkeys = None;
+        // Their releases will not arrive any more.
+        self.release_held();
         if !self.settings.hotkeys_enabled || self.hotkeys_suspended {
             return;
         }
@@ -238,9 +276,23 @@ impl GimblyApp {
         }
     }
 
-    fn handle_hotkey(&mut self, action: HotkeyAction, ctx: &egui::Context) {
+    fn handle_hotkey(&mut self, action: HotkeyAction, pressed: bool, ctx: &egui::Context) {
+        if action.held() {
+            // Releases always go through so nothing keeps moving.
+            if pressed && self.hotkeys_paused {
+                return;
+            }
+            self.hold_hotkey(action, pressed);
+            return;
+        }
+        if !pressed {
+            return;
+        }
         if action == HotkeyAction::ToggleShortcuts {
             self.hotkeys_paused = !self.hotkeys_paused;
+            if self.hotkeys_paused {
+                self.release_held();
+            }
             self.notify(if self.hotkeys_paused {
                 "Shortcut keys paused"
             } else {
@@ -251,8 +303,74 @@ impl GimblyApp {
         if self.hotkeys_paused {
             return;
         }
-        let ratio = self.shown_zoom_ratio().unwrap_or(1.0);
+        let human = self
+            .status
+            .tracking_mode
+            .filter(|_| self.status.ai_mode == Some(AiMode::Human));
+        let auto_zoom = |app: &mut Self, zoom: AutoZoom| {
+            if human == Some(TrackingMode::Group) && zoom.single_only() {
+                app.notify(format!(
+                    "{}: not available in Group Mode",
+                    auto_zoom_label(zoom)
+                ));
+                return;
+            }
+            let next = toggled(app.status.auto_zoom, zoom, AutoZoom::Off);
+            app.gimbal(GimbalCommand::SetAutoZoom(next));
+        };
         match action {
+            HotkeyAction::DeviceStatus => {
+                if self.status.vendor_control && self.supports(Feature::Sleep) {
+                    self.set_sleep(!self.status.sleeping);
+                } else {
+                    let tip = self.sleep_tip();
+                    self.notify(tip);
+                }
+            }
+            HotkeyAction::View65 => self.gimbal(GimbalCommand::SetFov(Fov::Narrow)),
+            HotkeyAction::View78 => self.gimbal(GimbalCommand::SetFov(Fov::Medium)),
+            HotkeyAction::View86 => self.gimbal(GimbalCommand::SetFov(Fov::Wide)),
+            HotkeyAction::FullBody => auto_zoom(self, AutoZoom::FullBody),
+            HotkeyAction::UpperBody => auto_zoom(self, AutoZoom::UpperBody),
+            HotkeyAction::CloseUp => auto_zoom(self, AutoZoom::CloseUp),
+            HotkeyAction::Headless => auto_zoom(self, AutoZoom::Headless),
+            HotkeyAction::LowerBody => auto_zoom(self, AutoZoom::LowerBody),
+            HotkeyAction::HandTracking | HotkeyAction::VoiceTracking => {
+                let mode = if action == HotkeyAction::HandTracking {
+                    AiMode::Hand
+                } else {
+                    AiMode::Voice
+                };
+                let next = toggled(self.status.ai_mode, mode, AiMode::Off);
+                self.gimbal(GimbalCommand::SetAiMode(next));
+            }
+            HotkeyAction::SpeedSlow => {
+                self.gimbal(GimbalCommand::SetTrackingSpeed(TrackingSpeed::Slow))
+            }
+            HotkeyAction::SpeedStandard => {
+                self.gimbal(GimbalCommand::SetTrackingSpeed(TrackingSpeed::Standard))
+            }
+            HotkeyAction::SpeedFast => {
+                self.gimbal(GimbalCommand::SetTrackingSpeed(TrackingSpeed::Fast))
+            }
+            HotkeyAction::SingleTrack | HotkeyAction::GroupTrack => {
+                let mode = if action == HotkeyAction::SingleTrack {
+                    TrackingMode::Single
+                } else {
+                    TrackingMode::Group
+                };
+                let next = (human != Some(mode)).then_some(mode);
+                self.gimbal(GimbalCommand::SetHumanTracking(next));
+            }
+            HotkeyAction::HighFpsRecording => {
+                if self.recording {
+                    self.stop_recording(ctx);
+                } else if self.settings.high_fps == HighFps::Hd120 {
+                    self.confirm_low_res = true;
+                } else {
+                    self.start_recording(ctx);
+                }
+            }
             HotkeyAction::ToggleVirtualCamera => self.toggle_virtual_camera(ctx),
             HotkeyAction::Device1
             | HotkeyAction::Device2
@@ -263,11 +381,13 @@ impl GimblyApp {
                     self.select(Some(slot), ctx);
                 }
             }
-            HotkeyAction::ZoomIn => self.set_zoom_ratio(ratio + view_gimbal::ZOOM_STEP),
-            HotkeyAction::ZoomOut => self.set_zoom_ratio(ratio - view_gimbal::ZOOM_STEP),
             HotkeyAction::ZoomMax => self.set_zoom_ratio(f32::MAX),
             HotkeyAction::ZoomMin => self.set_zoom_ratio(1.0),
-            HotkeyAction::GimbalReset => self.gimbal(GimbalCommand::Reset),
+            // The camera's Reset also zooms back to 1.0x, as OBSBOT Center's shortcut does.
+            HotkeyAction::GimbalReset => {
+                self.zoom_target_clear();
+                self.gimbal(GimbalCommand::Reset);
+            }
             HotkeyAction::Preset1 | HotkeyAction::Preset2 | HotkeyAction::Preset3 => {
                 let slot = action as usize - HotkeyAction::Preset1 as usize;
                 let preset = self.status.presets.as_ref().and_then(|p| p.get(slot));
@@ -278,6 +398,94 @@ impl GimblyApp {
             }
             HotkeyAction::Snapshot => self.take_snapshot(),
             _ => {}
+        }
+    }
+
+    /// Starts or stops a held gimbal or zoom shortcut.
+    fn hold_hotkey(&mut self, action: HotkeyAction, pressed: bool) {
+        let zoom = match action {
+            HotkeyAction::ZoomIn => Some(1.0),
+            HotkeyAction::ZoomOut => Some(-1.0),
+            _ => None,
+        };
+        if let Some(direction) = zoom {
+            if pressed {
+                self.held.zoom = Some((direction, Instant::now()));
+            } else if self.held.zoom.is_some_and(|(d, _)| d == direction) {
+                self.step_held_zoom();
+                self.held.zoom = None;
+            }
+            return;
+        }
+        let was_moving = !self.held.gimbal.is_empty();
+        self.held.gimbal.retain(|&a| a != action);
+        if pressed {
+            self.held.gimbal.push(action);
+        }
+        match (was_moving, self.held.gimbal.is_empty()) {
+            (false, false) => {
+                self.gimbal(GimbalCommand::Drag(true));
+                self.send_held_gimbal();
+            }
+            (true, false) => self.send_held_gimbal(),
+            (true, true) => self.stop_held_gimbal(),
+            (false, true) => {}
+        }
+    }
+
+    fn send_held_gimbal(&mut self) {
+        let offset = held_offset(&self.held.gimbal);
+        let ui = &self.gimbal_ui;
+        let (pitch, yaw) = crate::gimbal::panel_speed(offset, 1.0, ui.mode, ui.speed_level);
+        self.gimbal(GimbalCommand::Speed { pitch, yaw });
+        self.held.gimbal_sent = Some(Instant::now());
+    }
+
+    fn stop_held_gimbal(&mut self) {
+        self.held.gimbal_sent = None;
+        self.gimbal(GimbalCommand::Speed {
+            pitch: 0.0,
+            yaw: 0.0,
+        });
+        self.gimbal(GimbalCommand::Drag(false));
+    }
+
+    /// Zooms by how long the zoom shortcut has been held since the last step.
+    fn step_held_zoom(&mut self) {
+        let Some((direction, since)) = self.held.zoom else {
+            return;
+        };
+        let now = Instant::now();
+        let change = direction * HOTKEY_ZOOM_RATE * (now - since).as_secs_f32();
+        let ratio = self.shown_zoom_ratio().unwrap_or(1.0);
+        self.set_zoom_ratio(ratio + change);
+        self.held.zoom = Some((direction, now));
+    }
+
+    /// Repeats held gimbal speeds and steps a held zoom, at most every
+    /// joystick repeat, so the camera gets no more writes than from a drag.
+    fn tick_held_hotkeys(&mut self, ctx: &egui::Context) {
+        let every = crate::joystick::REPEAT_EVERY;
+        if let Some(sent) = self.held.gimbal_sent {
+            if sent.elapsed() >= every {
+                self.send_held_gimbal();
+            }
+            ctx.request_repaint_after(every);
+        }
+        if let Some((_, since)) = self.held.zoom {
+            if since.elapsed() >= every {
+                self.step_held_zoom();
+            }
+            ctx.request_repaint_after(every);
+        }
+    }
+
+    /// Stops everything a held shortcut started.
+    fn release_held(&mut self) {
+        self.held.zoom = None;
+        if !self.held.gimbal.is_empty() {
+            self.held.gimbal.clear();
+            self.stop_held_gimbal();
         }
     }
 
@@ -1840,18 +2048,19 @@ impl eframe::App for GimblyApp {
         if let Some(error) = self.hotkeys.as_ref().and_then(GlobalHotkeys::take_error) {
             self.notify(error);
         }
-        let actions = self
+        let events = self
             .hotkeys
             .as_ref()
             .map(GlobalHotkeys::poll)
             .unwrap_or_default();
-        for action in actions {
-            // Keep zoom steps relative to the camera's latest state.
+        for (action, pressed) in events {
+            // Keep toggles and zoom steps relative to the camera's latest state.
             if let Some(session) = &self.session {
                 self.status = session.status();
             }
-            self.handle_hotkey(action, ctx);
+            self.handle_hotkey(action, pressed, ctx);
         }
+        self.tick_held_hotkeys(ctx);
     }
 
     /// The process ends right after this, before the camera thread could

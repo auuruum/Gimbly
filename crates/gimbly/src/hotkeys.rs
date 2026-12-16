@@ -3,12 +3,18 @@
 //! On Windows a dedicated thread registers the shortcuts with
 //! `RegisterHotKey` and waits for `WM_HOTKEY` messages, so they work while
 //! Gimbly is minimised or unfocused. Linux and macOS use native services.
+//!
+//! Every press is reported; releases are reported for
+//! [`HotkeyAction::held`] actions, which act while the keys are down.
 
 use crate::settings::{HotkeyAction, KeyCombo};
 use std::sync::mpsc::{Receiver, channel};
 
+/// An action and whether its keys went down (`true`) or up.
+pub type HotkeyEvent = (HotkeyAction, bool);
+
 pub struct GlobalHotkeys {
-    events: Receiver<HotkeyAction>,
+    events: Receiver<HotkeyEvent>,
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     errors: Receiver<String>,
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -37,8 +43,8 @@ impl GlobalHotkeys {
         self.errors.try_recv().ok()
     }
 
-    /// Actions triggered since the last call.
-    pub fn poll(&self) -> Vec<HotkeyAction> {
+    /// Presses and releases since the last call, oldest first.
+    pub fn poll(&self) -> Vec<HotkeyEvent> {
         self.events.try_iter().collect()
     }
 }
@@ -47,14 +53,21 @@ impl GlobalHotkeys {
 mod imp {
     use super::*;
     use crate::settings::Key;
+    use std::time::Duration;
     use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey,
-        UnregisterHotKey,
+        GetAsyncKeyState, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT,
+        MOD_WIN, RegisterHotKey, UnregisterHotKey,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetMessageW, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, WM_HOTKEY, WM_QUIT,
+        GetMessageW, MSG, PM_NOREMOVE, PM_REMOVE, PeekMessageW, PostThreadMessageW, WM_HOTKEY,
+        WM_QUIT,
     };
+
+    /// How often a held shortcut's key is checked for release. Windows
+    /// reports no release for `RegisterHotKey`, so it is polled, and only
+    /// while a held action runs.
+    const RELEASE_POLL: Duration = Duration::from_millis(15);
 
     /// Windows virtual-key code of `key`.
     fn virtual_key(key: Key) -> u32 {
@@ -75,6 +88,10 @@ mod imp {
             Key::Delete => 0x2E,
             Key::Plus => 0xBB,
             Key::Minus => 0xBD,
+            Key::Quote => 0xDE,
+            Key::BracketLeft => 0xDB,
+            Key::BracketRight => 0xDD,
+            Key::Period => 0xBE,
         }
     }
 
@@ -122,14 +139,48 @@ mod imp {
                         }
                     }
                     let _ = ready_tx.send((GetCurrentThreadId(), failures));
-                    while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-                        if msg.message == WM_HOTKEY {
-                            let index = msg.wParam.0.wrapping_sub(1);
-                            if let Some((action, _)) = bindings.get(index) {
-                                let _ = event_tx.send(*action);
-                                notify();
+                    // Indexes into `bindings` of held actions still down.
+                    let mut held: Vec<usize> = Vec::new();
+                    let on_message = |msg: &MSG, held: &mut Vec<usize>| {
+                        if msg.message != WM_HOTKEY {
+                            return;
+                        }
+                        let index = msg.wParam.0.wrapping_sub(1);
+                        if let Some((action, _)) = bindings.get(index) {
+                            let _ = event_tx.send((*action, true));
+                            notify();
+                            if action.held() && !held.contains(&index) {
+                                held.push(index);
                             }
                         }
+                    };
+                    'run: loop {
+                        if held.is_empty() {
+                            if !GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                                break;
+                            }
+                            on_message(&msg, &mut held);
+                            continue;
+                        }
+                        while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                            if msg.message == WM_QUIT {
+                                break 'run;
+                            }
+                            on_message(&msg, &mut held);
+                        }
+                        held.retain(|&index| {
+                            let Some((action, combo)) = bindings.get(index) else {
+                                return false;
+                            };
+                            // The high bit is set while the key is down.
+                            let down = GetAsyncKeyState(virtual_key(combo.key) as i32) < 0;
+                            if !down {
+                                let _ = event_tx.send((*action, false));
+                                notify();
+                            }
+                            down
+                        });
+                        std::thread::sleep(RELEASE_POLL);
                     }
                     for id in registered {
                         let _ = UnregisterHotKey(None, id);

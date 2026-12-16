@@ -604,11 +604,11 @@ impl SettingsWindow {
             win: modifiers.mac_cmd,
             key,
         };
-        if !combo.ctrl && !combo.alt && !combo.win {
+        if !combo.has_modifier() {
             let notice = if cfg!(target_os = "macos") {
-                "Global shortcuts need Control, Option or Command."
+                "Global shortcuts need Control, Option, Shift or Command."
             } else {
-                "Global shortcuts need Ctrl or Alt."
+                "Global shortcuts need Ctrl, Alt or Shift."
             };
             self.notice = Some(notice.into());
             return;
@@ -1385,6 +1385,10 @@ fn map_key(key: egui::Key) -> Option<Key> {
         E::Delete => Key::Delete,
         E::Equals | E::Plus => Key::Plus,
         E::Minus => Key::Minus,
+        E::Quote => Key::Quote,
+        E::OpenBracket => Key::BracketLeft,
+        E::CloseBracket => Key::BracketRight,
+        E::Period => Key::Period,
         _ => {
             let n: u8 = name.strip_prefix('F')?.parse().ok()?;
             return (1..=24).contains(&n).then_some(Key::F(n));

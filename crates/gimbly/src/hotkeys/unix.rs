@@ -21,7 +21,7 @@ pub(super) enum Platform {
 
 struct Listener {
     actions: HashMap<u32, HotkeyAction>,
-    events: SyncSender<HotkeyAction>,
+    events: SyncSender<HotkeyEvent>,
     notify: Box<dyn Fn() + Send>,
 }
 
@@ -91,13 +91,12 @@ pub(super) fn start(
     drop(error_tx);
     INSTALL_HANDLER.call_once(|| {
         GlobalHotKeyEvent::set_event_handler(Some(|event: GlobalHotKeyEvent| {
-            if event.state != HotKeyState::Pressed {
-                return;
-            }
+            let pressed = event.state == HotKeyState::Pressed;
             let listener = LISTENER.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(listener) = &*listener
                 && let Some(action) = listener.actions.get(&event.id)
-                && listener.events.try_send(*action).is_ok()
+                && (pressed || action.held())
+                && listener.events.try_send((*action, pressed)).is_ok()
             {
                 (listener.notify)();
             }
@@ -166,7 +165,7 @@ pub(super) fn start(
 #[cfg(target_os = "linux")]
 async fn portal(
     bindings: Vec<(HotkeyAction, KeyCombo)>,
-    events: SyncSender<HotkeyAction>,
+    events: SyncSender<HotkeyEvent>,
     mut closed: tokio::sync::oneshot::Receiver<()>,
     notify: &dyn Fn(),
 ) -> Result<(), String> {
@@ -202,10 +201,16 @@ async fn portal(
                     .preferred_trigger(portal_trigger(combo).as_str())
             })
             .collect();
-        let signals = portal
+        let pressed = portal
             .receive_activated()
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| e.to_string())?
+            .map(|s| (s.shortcut_id().to_owned(), true));
+        let released = portal
+            .receive_deactivated()
+            .await
+            .map_err(|e| e.to_string())?
+            .map(|s| (s.shortcut_id().to_owned(), false));
         let response = portal
             .bind_shortcuts(&session, &shortcuts, None, Default::default())
             .await
@@ -215,10 +220,11 @@ async fn portal(
         if response.shortcuts().is_empty() {
             return Err("The desktop did not bind any shortcuts".into());
         }
-        let mut signals = std::pin::pin!(signals);
-        while let Some(signal) = signals.next().await {
-            if let Some(action) = actions.get(signal.shortcut_id())
-                && events.try_send(*action).is_ok()
+        let mut signals = std::pin::pin!(futures_util::stream::select(pressed, released));
+        while let Some((id, down)) = signals.next().await {
+            if let Some(action) = actions.get(&id)
+                && (down || action.held())
+                && events.try_send((*action, down)).is_ok()
             {
                 notify();
             }
@@ -240,6 +246,10 @@ fn portal_trigger(combo: KeyCombo) -> String {
         Key::Space => "space".into(),
         Key::Plus => "equal".into(),
         Key::Minus => "minus".into(),
+        Key::Quote => "apostrophe".into(),
+        Key::BracketLeft => "bracketleft".into(),
+        Key::BracketRight => "bracketright".into(),
+        Key::Period => "period".into(),
         Key::PageUp => "Page_Up".into(),
         Key::PageDown => "Page_Down".into(),
         Key::Insert => "Insert".into(),
@@ -273,5 +283,10 @@ mod tests {
             "ALT+Page_Down"
         );
         assert_eq!(portal_trigger(KeyCombo::alt(Key::Plus)), "ALT+equal");
+        assert_eq!(portal_trigger(KeyCombo::alt(Key::Quote)), "ALT+apostrophe");
+        assert_eq!(
+            portal_trigger(KeyCombo::alt(Key::BracketRight)),
+            "ALT+bracketright"
+        );
     }
 }

@@ -137,6 +137,10 @@ pub enum Key {
     Delete,
     Plus,
     Minus,
+    Quote,
+    BracketLeft,
+    BracketRight,
+    Period,
 }
 
 impl fmt::Display for Key {
@@ -158,6 +162,10 @@ impl fmt::Display for Key {
             Key::Delete => f.write_str("Del"),
             Key::Plus => f.write_str("="),
             Key::Minus => f.write_str("-"),
+            Key::Quote => f.write_str("'"),
+            Key::BracketLeft => f.write_str("["),
+            Key::BracketRight => f.write_str("]"),
+            Key::Period => f.write_str("."),
         }
     }
 }
@@ -178,6 +186,10 @@ impl Key {
             Key::Delete,
             Key::Plus,
             Key::Minus,
+            Key::Quote,
+            Key::BracketLeft,
+            Key::BracketRight,
+            Key::Period,
         ];
         if let Some(k) = named.into_iter().find(|k| k.to_string() == text) {
             return Some(k);
@@ -242,8 +254,13 @@ impl KeyCombo {
             }
         }
         combo.key = key?;
-        // A global shortcut needs at least one modifier.
-        (combo.ctrl || combo.alt || combo.win).then_some(combo)
+        // A global shortcut needs at least one modifier; OBSBOT Center's
+        // defaults include Shift-only ones such as Shift + S.
+        combo.has_modifier().then_some(combo)
+    }
+
+    pub fn has_modifier(&self) -> bool {
+        self.ctrl || self.alt || self.shift || self.win
     }
 }
 
@@ -263,23 +280,34 @@ pub enum HotkeyAction {
     GimbalDown,
     GimbalLeft,
     GimbalRight,
+    DeviceStatus,
     ZoomIn,
     ZoomOut,
     ZoomMax,
     ZoomMin,
+    PreviewRecording,
+    IsoRecording,
+    /// Gimbly's own; OBSBOT Center has no snapshot shortcut.
     Snapshot,
-    AiLock,
+    Preset1,
+    Preset2,
+    Preset3,
+    View65,
+    View78,
+    View86,
+    FullBody,
     UpperBody,
     CloseUp,
     Headless,
     LowerBody,
-    Group,
     HandTracking,
-    DeskMode,
-    Whiteboard,
-    Preset1,
-    Preset2,
-    Preset3,
+    VoiceTracking,
+    SpeedSlow,
+    SpeedStandard,
+    SpeedFast,
+    SingleTrack,
+    GroupTrack,
+    HighFpsRecording,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -312,23 +340,33 @@ impl HotkeyAction {
         HotkeyAction::GimbalDown,
         HotkeyAction::GimbalLeft,
         HotkeyAction::GimbalRight,
+        HotkeyAction::DeviceStatus,
         HotkeyAction::ZoomIn,
         HotkeyAction::ZoomOut,
         HotkeyAction::ZoomMax,
         HotkeyAction::ZoomMin,
+        HotkeyAction::PreviewRecording,
+        HotkeyAction::IsoRecording,
         HotkeyAction::Snapshot,
-        HotkeyAction::AiLock,
+        HotkeyAction::Preset1,
+        HotkeyAction::Preset2,
+        HotkeyAction::Preset3,
+        HotkeyAction::View65,
+        HotkeyAction::View78,
+        HotkeyAction::View86,
+        HotkeyAction::FullBody,
         HotkeyAction::UpperBody,
         HotkeyAction::CloseUp,
         HotkeyAction::Headless,
         HotkeyAction::LowerBody,
-        HotkeyAction::Group,
         HotkeyAction::HandTracking,
-        HotkeyAction::DeskMode,
-        HotkeyAction::Whiteboard,
-        HotkeyAction::Preset1,
-        HotkeyAction::Preset2,
-        HotkeyAction::Preset3,
+        HotkeyAction::VoiceTracking,
+        HotkeyAction::SpeedSlow,
+        HotkeyAction::SpeedStandard,
+        HotkeyAction::SpeedFast,
+        HotkeyAction::SingleTrack,
+        HotkeyAction::GroupTrack,
+        HotkeyAction::HighFpsRecording,
     ];
 
     pub fn label(self) -> &'static str {
@@ -347,23 +385,33 @@ impl HotkeyAction {
             GimbalDown => "Gimbal move down\nView move down",
             GimbalLeft => "Gimbal move left\nView move left",
             GimbalRight => "Gimbal move right\nView move right",
+            DeviceStatus => "Device Status",
             ZoomIn => "Zoom in",
             ZoomOut => "Zoom out",
             ZoomMax => "Zoom max",
             ZoomMin => "Zoom min",
+            PreviewRecording => "Start/Stop Preview Recording",
+            IsoRecording => "Start/Stop ISO Recording",
             Snapshot => "Snapshot",
-            AiLock => "AI Lock/Unlock",
+            Preset1 => "Trigger preset position1",
+            Preset2 => "Trigger preset position2",
+            Preset3 => "Trigger preset position3",
+            View65 => "View 65°",
+            View78 => "View 78°",
+            View86 => "View 86°",
+            FullBody => "Full Body/Cancel",
             UpperBody => "Upper Body/Cancel",
             CloseUp => "Close-up/Cancel",
             Headless => "Headless/Cancel",
             LowerBody => "Lower Body/Cancel",
-            Group => "Group/Cancel",
             HandTracking => "Hand Tracking/Cancel",
-            DeskMode => "Desk Mode/Cancel",
-            Whiteboard => "Whiteboard/Cancel",
-            Preset1 => "Trigger preset position1",
-            Preset2 => "Trigger preset position2",
-            Preset3 => "Trigger preset position3",
+            VoiceTracking => "Voice Tracking/Cancel",
+            SpeedSlow => "Tracking Speed - Slow",
+            SpeedStandard => "Tracking Speed - Standard",
+            SpeedFast => "Tracking Speed - Fast",
+            SingleTrack => "Single Subject Track/Cancel",
+            GroupTrack => "Group Track/Cancel",
+            HighFpsRecording => "Start/Stop High Frame Rate Recording",
         }
     }
 
@@ -373,40 +421,39 @@ impl HotkeyAction {
     }
 
     pub fn group(self) -> HotkeyGroup {
-        if self >= HotkeyAction::ZoomIn {
+        if self >= HotkeyAction::Preset1 {
             HotkeyGroup::TinySeries
         } else {
             HotkeyGroup::Universal
         }
     }
 
-    /// Whether Gimbly can perform the action yet.
+    /// Whether Gimbly can perform the action yet: PiP and the Preview and
+    /// ISO recordings are not built.
     pub fn implemented(self) -> bool {
+        use HotkeyAction::*;
+        !matches!(self, Pip1 | Pip2 | PreviewRecording | IsoRecording)
+    }
+
+    /// Acts for as long as the keys are held, like OBSBOT Center's zoom and
+    /// gimbal shortcuts (`docs/clean-room/2026-12-16-global-hotkeys.md`).
+    pub fn held(self) -> bool {
         use HotkeyAction::*;
         matches!(
             self,
-            ToggleShortcuts
-                | ToggleVirtualCamera
-                | Device1
-                | Device2
-                | Device3
-                | Device4
-                | ZoomIn
-                | ZoomOut
-                | ZoomMax
-                | ZoomMin
-                | Snapshot
-                | GimbalReset
-                | Preset1
-                | Preset2
-                | Preset3
+            GimbalUp | GimbalDown | GimbalLeft | GimbalRight | ZoomIn | ZoomOut
         )
     }
 
     /// Bindings OBSBOT Center shows by default (observed on its settings
-    /// page); the remaining actions start unbound.
+    /// page); Snapshot starts unbound.
     pub fn default_combo(self) -> Option<KeyCombo> {
         use HotkeyAction::*;
+        let shift = |c| KeyCombo {
+            alt: false,
+            shift: true,
+            ..KeyCombo::alt(Key::Letter(c))
+        };
         Some(match self {
             ToggleShortcuts => KeyCombo {
                 shift: true,
@@ -424,7 +471,33 @@ impl HotkeyAction {
             GimbalDown => KeyCombo::alt(Key::Down),
             GimbalLeft => KeyCombo::alt(Key::Left),
             GimbalRight => KeyCombo::alt(Key::Right),
-            _ => return None,
+            DeviceStatus => KeyCombo::alt(Key::Letter('T')),
+            ZoomIn => KeyCombo::alt(Key::Letter('I')),
+            ZoomOut => KeyCombo::alt(Key::Letter('O')),
+            ZoomMax => KeyCombo::alt(Key::Letter('J')),
+            ZoomMin => KeyCombo::alt(Key::Letter('K')),
+            PreviewRecording => KeyCombo::alt(Key::Letter('S')),
+            IsoRecording => KeyCombo::alt(Key::Letter('U')),
+            Preset1 => KeyCombo::alt(Key::Letter('Q')),
+            Preset2 => KeyCombo::alt(Key::Letter('W')),
+            Preset3 => KeyCombo::alt(Key::Letter('E')),
+            View65 => KeyCombo::alt(Key::Letter('D')),
+            View78 => KeyCombo::alt(Key::Letter('F')),
+            View86 => KeyCombo::alt(Key::Letter('G')),
+            FullBody => KeyCombo::alt(Key::Quote),
+            UpperBody => KeyCombo::alt(Key::Minus),
+            CloseUp => KeyCombo::alt(Key::BracketLeft),
+            Headless => KeyCombo::alt(Key::Plus),
+            LowerBody => KeyCombo::alt(Key::Period),
+            HandTracking => KeyCombo::alt(Key::BracketRight),
+            VoiceTracking => KeyCombo::alt(Key::Letter('Y')),
+            SpeedSlow => shift('S'),
+            SpeedStandard => shift('D'),
+            SpeedFast => shift('F'),
+            SingleTrack => shift('C'),
+            GroupTrack => shift('G'),
+            HighFpsRecording => KeyCombo::alt(Key::Letter('A')),
+            Snapshot => return None,
         })
     }
 }
@@ -795,6 +868,11 @@ Picture2=
             "Ctrl + Alt + F12",
             "Alt + Up",
             "Alt + =",
+            "Alt + '",
+            "Alt + [",
+            "Alt + ]",
+            "Alt + .",
+            "Shift + S",
         ] {
             let combo = KeyCombo::parse(text).unwrap();
             assert_eq!(combo.to_string(), text);
@@ -807,7 +885,7 @@ Picture2=
             "Win + 4"
         };
         assert_eq!(system_combo.to_string(), system_label);
-        assert_eq!(KeyCombo::parse("Shift + A"), None, "needs Ctrl, Alt or Win");
+        assert_eq!(KeyCombo::parse("A"), None, "needs a modifier");
         assert_eq!(KeyCombo::parse("Alt + Banana"), None);
     }
 
@@ -827,9 +905,33 @@ Picture2=
             d[&HotkeyAction::GimbalRight].unwrap().to_string(),
             "Alt + Right"
         );
-        assert_eq!(d[&HotkeyAction::ZoomIn], None);
-        assert_eq!(HotkeyAction::ZoomIn.group(), HotkeyGroup::TinySeries);
-        assert_eq!(HotkeyAction::GimbalRight.group(), HotkeyGroup::Universal);
+        for (action, text) in [
+            (HotkeyAction::DeviceStatus, "Alt + T"),
+            (HotkeyAction::ZoomIn, "Alt + I"),
+            (HotkeyAction::IsoRecording, "Alt + U"),
+            (HotkeyAction::View65, "Alt + D"),
+            (HotkeyAction::FullBody, "Alt + '"),
+            (HotkeyAction::Headless, "Alt + ="),
+            (HotkeyAction::LowerBody, "Alt + ."),
+            (HotkeyAction::HandTracking, "Alt + ]"),
+            (HotkeyAction::SpeedSlow, "Shift + S"),
+            (HotkeyAction::GroupTrack, "Shift + G"),
+            (HotkeyAction::HighFpsRecording, "Alt + A"),
+        ] {
+            assert_eq!(d[&action].unwrap().to_string(), text, "{action:?}");
+        }
+        assert_eq!(d[&HotkeyAction::Snapshot], None);
+        // OBSBOT Center binds no shortcut twice.
+        let bound: Vec<_> = d.values().flatten().collect();
+        let unique: std::collections::HashSet<_> = bound.iter().collect();
+        assert_eq!(bound.len(), unique.len());
+        assert_eq!(HotkeyAction::ZoomMin.group(), HotkeyGroup::Universal);
+        assert_eq!(HotkeyAction::Snapshot.group(), HotkeyGroup::Universal);
+        assert_eq!(HotkeyAction::Preset1.group(), HotkeyGroup::TinySeries);
+        assert_eq!(
+            HotkeyAction::HighFpsRecording.group(),
+            HotkeyGroup::TinySeries
+        );
     }
 
     #[test]

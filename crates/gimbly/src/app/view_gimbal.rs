@@ -922,7 +922,7 @@ pan {:.1}°, tilt {:.1}°, zoom {:.2}x",
         })
     }
 
-    fn zoom_target_clear(&mut self) {
+    pub(super) fn zoom_target_clear(&mut self) {
         self.gimbal_ui.zoom_target = None;
     }
 

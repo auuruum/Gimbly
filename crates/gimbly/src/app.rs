@@ -32,6 +32,19 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 const NOT_YET: &str = "Not implemented in Gimbly yet";
+// Left to right, as observed in the 2026-12-03 feature audit. These are
+// labels only, not links to vendor services or promises of future support.
+const TITLE_PLACEHOLDERS: [(&str, &str); 2] = [
+    (icon::PRESENTATION, "Digital Exhibition"),
+    (icon::COMPASS, "Explore"),
+];
+const TOOLBAR_PLACEHOLDERS: [(usize, &str, &str); 5] = [
+    (2, icon::VIDEO_CAMERA, "Record"),
+    (4, icon::SMILEY, "Beauty"),
+    (5, icon::CLOUD, "Cloud Storage"),
+    (6, icon::STACK, "Overlay"),
+    (7, icon::CARET_DOWN, "More"),
+];
 const HIGH_FPS_NOTES: &str = "High-fps Recording\n\n\
     1. The file holds the camera's own frames: rotation, mirror and the portrait crop are not applied.\n\
     2. The camera microphone is saved separately, as a WAV file with the same name.\n\
@@ -875,7 +888,7 @@ impl GimblyApp {
                 }
                 let pinned = ui.add_enabled_ui(!self.wayland, |ui| {
                     icon_button(ui, icon::PUSH_PIN, 26.0, 15.0, self.always_on_top)
-                        .on_hover_text("Always on top")
+                        .on_hover_text("Sticky on Top")
                         .on_disabled_hover_text("Wayland leaves window stacking to the compositor")
                         .clicked()
                 });
@@ -890,14 +903,16 @@ impl GimblyApp {
                         .send_viewport_cmd(ViewportCommand::WindowLevel(level));
                 }
                 if icon_button(ui, icon::GEAR_SIX, 26.0, 16.0, self.settings_window.open)
-                    .on_hover_text("Software Settings")
+                    .on_hover_text("Set\nSoftware Settings")
                     .clicked()
                 {
                     self.settings_window.open = !self.settings_window.open;
                 }
                 ui.add_enabled_ui(false, |ui| {
-                    icon_button(ui, icon::RECORD, 26.0, 16.0, false)
-                        .on_disabled_hover_text(NOT_YET);
+                    for (glyph, name) in TITLE_PLACEHOLDERS.into_iter().rev() {
+                        icon_button(ui, glyph, 26.0, 16.0, false)
+                            .on_disabled_hover_text(format!("{name}: unavailable in Gimbly"));
+                    }
                 });
             },
         );
@@ -1068,18 +1083,20 @@ impl GimblyApp {
             self.set_sleep(!self.status.sleeping);
         }
 
-        let disabled = [
-            (2, icon::MONITOR, "View mode"),
-            (4, icon::ARROWS_CLOCKWISE, "Reset gimbal"),
-            (5, icon::WAVEFORM, "Audio"),
-            (6, icon::CHART_PIE_SLICE, "Performance"),
-            (7, icon::CARET_DOWN, "More tools"),
-        ];
-        for (i, glyph, name) in disabled {
+        for (i, glyph, name) in TOOLBAR_PLACEHOLDERS {
             place(ui, slot(i), Layout::default(), ("toolbar", i), |ui| {
                 ui.disable();
-                icon_button(ui, glyph, 36.0, 20.0, false)
-                    .on_disabled_hover_text(format!("{name}: {NOT_YET}"));
+                let button = icon_button(ui, glyph, 36.0, 20.0, false);
+                if glyph == icon::VIDEO_CAMERA {
+                    ui.painter().text(
+                        button.rect.right_bottom() - vec2(3.0, 10.0),
+                        Align2::CENTER_CENTER,
+                        icon::CARET_DOWN,
+                        font(9.0),
+                        TEXT,
+                    );
+                }
+                button.on_disabled_hover_text(format!("{name}: unavailable in Gimbly"));
             });
         }
         let clicked = place(ui, slot(3), Layout::default(), ("toolbar", 3), |ui| {
@@ -2134,6 +2151,25 @@ impl eframe::App for GimblyApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn placeholder_names_follow_the_audited_control_panel_order() {
+        assert_eq!(
+            TITLE_PLACEHOLDERS.map(|(_, name)| name),
+            ["Digital Exhibition", "Explore"]
+        );
+        // Slots 0, 1 and 3 belong to Preview, Sleep/Resume and Virtual Camera.
+        assert_eq!(
+            TOOLBAR_PLACEHOLDERS.map(|(slot, _, name)| (slot, name)),
+            [
+                (2, "Record"),
+                (4, "Beauty"),
+                (5, "Cloud Storage"),
+                (6, "Overlay"),
+                (7, "More")
+            ]
+        );
+    }
 
     #[test]
     fn a_restarting_camera_is_reopened_once_it_went_away() {

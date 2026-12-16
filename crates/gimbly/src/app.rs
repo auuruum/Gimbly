@@ -38,13 +38,29 @@ const TITLE_PLACEHOLDERS: [(&str, &str); 2] = [
     (icon::PRESENTATION, "Digital Exhibition"),
     (icon::COMPASS, "Explore"),
 ];
-const TOOLBAR_PLACEHOLDERS: [(usize, &str, &str); 5] = [
+const TOOLBAR_PLACEHOLDERS: [(usize, &str, &str); 4] = [
     (2, icon::VIDEO_CAMERA, "Record"),
     (4, icon::SMILEY, "Beauty"),
     (5, icon::CLOUD, "Cloud Storage"),
     (6, icon::STACK, "Overlay"),
-    (7, icon::CARET_DOWN, "More"),
 ];
+
+// The OSC button is a server toggle, not a shortcut to the OSC settings page.
+const MORE_TOOLS: [(&str, &str, Option<settings_ui::Page>); 8] = [
+    (icon::WAVEFORM, "AI Magic Notes", None),
+    (icon::INFINITY, "Loop", None),
+    (icon::USER_CIRCLE_DASHED, "Avatar", None),
+    (icon::ARTICLE, "Teleprompter", None),
+    ("RTC", "RTC Remote Interaction", None),
+    (icon::BROADCAST, "Remote Controller", None),
+    (
+        icon::KEYBOARD,
+        "Global Hotkeys",
+        Some(settings_ui::Page::GlobalHotkeys),
+    ),
+    ("OSC", "OSC", None),
+];
+
 const HIGH_FPS_NOTES: &str = "High-fps Recording\n\n\
     1. The file holds the camera's own frames: rotation, mirror and the portrait crop are not applied.\n\
     2. The camera microphone is saved separately, as a WAV file with the same name.\n\
@@ -113,6 +129,7 @@ pub struct GimblyApp {
     always_on_top: bool,
     wayland: bool,
     tab: Tab,
+    more_tools_open: bool,
     ai_open: bool,
     focus_open: bool,
     /// Manual focus position the user dragged to, until the camera reports it.
@@ -194,6 +211,7 @@ impl GimblyApp {
             camera_restart: None,
             snapshot_results: channel(),
             always_on_top: false,
+            more_tools_open: false,
             wayland,
             tab: Tab::Console,
             ai_open: true,
@@ -1113,6 +1131,62 @@ impl GimblyApp {
         if clicked {
             self.toggle_virtual_camera(ui.ctx());
         }
+        let glyph = if self.more_tools_open {
+            icon::CARET_UP
+        } else {
+            icon::CARET_DOWN
+        };
+        if place(ui, slot(7), Layout::default(), ("toolbar", 7), |ui| {
+            icon_button(ui, glyph, 36.0, 16.0, false)
+                .on_hover_text("More")
+                .clicked()
+        }) {
+            self.more_tools_open = !self.more_tools_open;
+        }
+        if self.more_tools_open
+            && let Some(page) = Self::more_tools(ui, self.settings.hotkeys_enabled)
+        {
+            self.settings_window.open_page(page);
+        }
+    }
+
+    fn more_tools(ui: &mut Ui, hotkeys_enabled: bool) -> Option<settings_ui::Page> {
+        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::hover());
+        let bar = row.shrink2(vec2(8.0, 5.0));
+        ui.painter().rect_filled(bar, CornerRadius::same(7), CARD);
+        let step = bar.width() / MORE_TOOLS.len() as f32;
+        let mut selected = None;
+        for (i, (glyph, name, page)) in MORE_TOOLS.into_iter().enumerate() {
+            let x = bar.left() + i as f32 * step;
+            if i != 0 {
+                ui.painter().rect_filled(
+                    Rect::from_center_size(pos2(x, bar.center().y), vec2(1.0, 14.0)),
+                    CornerRadius::ZERO,
+                    SEPARATOR_LIGHT,
+                );
+            }
+            let center = pos2(x + step / 2.0, bar.center().y);
+            let slot = Rect::from_center_size(center, Vec2::splat(36.0));
+            place(ui, slot, Layout::default(), ("more-tools", i), |ui| {
+                if page.is_none() {
+                    ui.disable();
+                }
+                let size = if matches!(glyph, "RTC" | "OSC") {
+                    11.0
+                } else {
+                    20.0
+                };
+                let active = page == Some(settings_ui::Page::GlobalHotkeys) && hotkeys_enabled;
+                if icon_button(ui, glyph, 36.0, size, active)
+                    .on_hover_text(name)
+                    .on_disabled_hover_text(format!("{name}: unavailable in Gimbly"))
+                    .clicked()
+                {
+                    selected = page;
+                }
+            });
+        }
+        selected
     }
 
     fn card(&mut self, ui: &mut Ui) {
@@ -2166,7 +2240,23 @@ mod tests {
                 (4, "Beauty"),
                 (5, "Cloud Storage"),
                 (6, "Overlay"),
-                (7, "More")
+            ]
+        );
+    }
+
+    #[test]
+    fn more_tools_match_the_audit_and_only_link_to_available_features() {
+        assert_eq!(
+            MORE_TOOLS.map(|(_, name, page)| (name, page)),
+            [
+                ("AI Magic Notes", None),
+                ("Loop", None),
+                ("Avatar", None),
+                ("Teleprompter", None),
+                ("RTC Remote Interaction", None),
+                ("Remote Controller", None),
+                ("Global Hotkeys", Some(settings_ui::Page::GlobalHotkeys)),
+                ("OSC", None),
             ]
         );
     }

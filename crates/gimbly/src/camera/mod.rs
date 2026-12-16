@@ -269,6 +269,8 @@ pub struct SessionStatus {
     pub mirror: Option<bool>,
     /// View and Gimbal Reversed as the camera reports it; `None` until read.
     pub reversed: Option<bool>,
+    /// The firmware version the camera reports; `None` until read.
+    pub firmware: Option<String>,
     /// The status light the camera reports; `None` until read.
     pub status_light: Option<StatusLight>,
     /// The hand Hand Tracking follows; `None` until read.

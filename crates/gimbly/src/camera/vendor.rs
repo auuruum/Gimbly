@@ -57,6 +57,10 @@ pub const HOST: u8 = 0x0a;
 pub const GIMBAL: u8 = 0x04;
 /// The camera's (image pipeline's) address.
 pub const CAMERA: u8 = 0x02;
+/// The address that answers the firmware version.
+pub const SYSTEM: u8 = 0x0d;
+/// Reads the firmware version from [`SYSTEM`], no data.
+pub const READ_FIRMWARE: [u8; 2] = [0x08, 0x04];
 
 /// Begins (data `0`) or ends (data `1`) manual gimbal movement.
 pub const CMD_MANUAL_MOVE: [u8; 2] = [0x44, 0x02];
@@ -1060,6 +1064,15 @@ pub fn read_reversed(data: &[u8]) -> Option<bool> {
     }
 }
 
+/// The firmware version from a [`READ_FIRMWARE`] reply: four version parts,
+/// last part first (`01 0b 05 06` is 6.5.11.1), then four zero bytes.
+pub fn read_firmware(data: &[u8]) -> Option<String> {
+    let [d, c, b, a, ..] = *data else {
+        return None;
+    };
+    Some(format!("{a}.{b}.{c}.{d}"))
+}
+
 /// Audio: status offset 40 bits 0-2 the input (0 built-in, 3 Vox) and bits
 /// 3-5 the mode, 16 Microphone Status During Sleep, and bit 4 of 34 the
 /// microphone. Other values were never seen.
@@ -1666,6 +1679,15 @@ pub fn store_preset(id: u8, current: &[u8], ratio: f32) -> Option<Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_firmware_version() {
+        assert_eq!(
+            read_firmware(&[0x01, 0x0b, 0x05, 0x06, 0, 0, 0, 0]).as_deref(),
+            Some("6.5.11.1")
+        );
+        assert_eq!(read_firmware(&[1, 2, 3]), None);
+    }
 
     fn hex(text: &str) -> Vec<u8> {
         (0..text.len())

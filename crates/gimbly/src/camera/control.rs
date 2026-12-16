@@ -106,6 +106,7 @@ impl<T: Transport> Channel<T> {
         let tracking_speed = self.read_tracking_speed().ok();
         let hand = self.read_hand().ok();
         let reversed = self.read_reversed().ok();
+        let firmware = self.read_firmware().ok();
         let zone_tracking = self.read_zone_tracking().ok();
         let exposure = self.read_exposure().ok();
         let exposure_curve = self.read_exposure_curve().ok();
@@ -132,6 +133,7 @@ impl<T: Transport> Channel<T> {
         status.mirror = view.and_then(|view| view.mirror);
         status.status_light = view.and_then(|view| view.status_light);
         status.reversed = reversed;
+        status.firmware = firmware;
         status.object_framing = view.and_then(|view| view.object_framing);
         status.tracking_speed = tracking_speed;
         status.hand = hand;
@@ -327,6 +329,12 @@ impl<T: Transport> Channel<T> {
         )?;
         vendor::read_reversed(&data)
             .ok_or_else(|| "Camera returned an unknown reversed state".into())
+    }
+
+    fn read_firmware(&mut self) -> Result<String, String> {
+        let data = self.request_from(vendor::SYSTEM, vendor::READ_FIRMWARE, Vec::new())?;
+        vendor::read_firmware(&data)
+            .ok_or_else(|| "Camera returned an invalid firmware version".into())
     }
 
     /// Reads the Hand Tracking range, then enters the range-edit state.
@@ -1412,6 +1420,7 @@ fn commands_loop(
                     && status.tracking_speed.is_some()
                     && status.hand.is_some()
                     && status.reversed.is_some()
+                    && status.firmware.is_some()
                     && status.zone_tracking.is_some()
                     && status.exposure.is_some()
                     && status.exposure_curve.is_some()
@@ -1424,8 +1433,11 @@ fn commands_loop(
                 (
                     retry && status.presets.is_none(),
                     retry && status.tracking_speed.is_none(),
-                    // The hand and View and Gimbal Reversed share a retry.
-                    retry && (status.hand.is_none() || status.reversed.is_none()),
+                    // The hand, View and Gimbal Reversed and the firmware share a retry.
+                    retry
+                        && (status.hand.is_none()
+                            || status.reversed.is_none()
+                            || status.firmware.is_none()),
                     retry && status.zone_tracking.is_none(),
                     retry
                         && (status.exposure.is_none()
@@ -1465,6 +1477,13 @@ fn commands_loop(
             }
             if retry_hand && let Ok(on) = xu.read_reversed() {
                 shared.status().reversed = Some(on);
+                repaint();
+            }
+            if retry_hand
+                && shared.status().firmware.is_none()
+                && let Ok(version) = xu.read_firmware()
+            {
+                shared.status().firmware = Some(version);
                 repaint();
             }
             if retry_presets && let Ok(presets) = xu.presets() {
@@ -1704,6 +1723,7 @@ pub(super) fn report(xu: &mut Channel<impl Transport>) -> Vec<String> {
             Feature::Mirror => format!("{:?}", view.map(|v| v.mirror)),
             Feature::Reversed => format!("{:?}", xu.read_reversed()),
             Feature::StatusLight => format!("{:?}", view.map(|v| v.status_light)),
+            Feature::Firmware => format!("{:?}", xu.read_firmware()),
             Feature::Gestures => format!(
                 "Locked Target {:?} (the other gestures are not reported)",
                 view.map(|v| v.locked_target)

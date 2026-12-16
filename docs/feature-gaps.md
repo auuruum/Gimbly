@@ -22,7 +22,7 @@ General), Close the Software, Starts Automatically, Sticky on Top.
 
 | # | Feature | Where in OBSBOT Center | Gimbly today | Notes |
 | --- | --- | --- | --- | --- |
-| 1 | **Firmware version and device info** (model, firmware; serial optional) | Device Management `…`, More tab → Firmware Version | not shown | Read-only. Useful for `docs/devices.md` and bug reports. Smallest first step. |
+| 1 | **Firmware version and device info** (model, firmware; serial optional) | Device Management `…`, More tab → Firmware Version | firmware shown on the More tab since 2026-12-16; model string and serial not shown | Read-only. The model string and serial were not found in the start-up capture yet. |
 | 2 | **Device Initial State** (power-on gimbal position and zoom, Zero button, optional power-on tracking, AI mode, focus, exposure, WB, image values) | More tab, top | missing | Needs captures of *Done* with each checkbox. Probably stored on the camera. |
 | 3 | **Direct Phone Connection** switch | More tab | missing | Changes how the camera presents itself; capture and test carefully (camera may re-enumerate). |
 | 4 | **Lock: disable all gestures and voice at once** | Lite Mode preview bar | missing | Probably several existing writes in a row; check with a capture whether it is one message. |

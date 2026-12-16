@@ -46,6 +46,7 @@ pub const MODELS: &[Model] = &[Model {
         Feature::Mirror,
         Feature::Reversed,
         Feature::StatusLight,
+        Feature::Firmware,
     ],
 }];
 
@@ -118,10 +119,12 @@ pub enum Feature {
     /// The Indicator Status section on the More tab: the status light and
     /// its brightness.
     StatusLight,
+    /// The firmware version at the bottom of the More tab.
+    Firmware,
 }
 
 impl Feature {
-    pub const ALL: [Feature; 26] = [
+    pub const ALL: [Feature; 27] = [
         Self::Gimbal,
         Self::Zoom,
         Self::FieldOfView,
@@ -148,6 +151,7 @@ impl Feature {
         Self::Mirror,
         Self::Reversed,
         Self::StatusLight,
+        Self::Firmware,
     ];
 
     /// The name the UI and `docs/devices.md` use.
@@ -179,6 +183,7 @@ impl Feature {
             Self::Mirror => "Mirror Image",
             Self::Reversed => "View and Gimbal Reversed",
             Self::StatusLight => "Indicator Status",
+            Self::Firmware => "Firmware Version",
         }
     }
 }

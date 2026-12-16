@@ -322,7 +322,7 @@ impl PreviewWindow {
                 }
                 let pinned = ui.add_enabled_ui(!self.wayland, |ui| {
                     icon_button(ui, icon::PUSH_PIN, BUTTON, 15.0, self.on_top)
-                        .on_hover_text("Sticky on top")
+                        .on_hover_text("Sticky on Top")
                         .on_disabled_hover_text("Wayland leaves window stacking to the compositor")
                         .clicked()
                 });
@@ -381,19 +381,19 @@ impl PreviewWindow {
                 // snapshots and the preview all turn together.
                 let t = input.transform;
                 if icon_button(ui, icon::ARROW_COUNTER_CLOCKWISE, BUTTON, GLYPH, false)
-                    .on_hover_text("Rotate 90° counter-clockwise")
+                    .on_hover_text("CCW Rotate 90°")
                     .clicked()
                 {
                     actions.push(PreviewAction::SetTransform(t.counter_clockwise()));
                 }
                 if icon_button(ui, icon::ARROW_CLOCKWISE, BUTTON, GLYPH, false)
-                    .on_hover_text("Rotate 90° clockwise")
+                    .on_hover_text("CW Rotate 90°")
                     .clicked()
                 {
                     actions.push(PreviewAction::SetTransform(t.clockwise()));
                 }
                 if icon_button(ui, icon::FLIP_HORIZONTAL, BUTTON, GLYPH, t.mirror)
-                    .on_hover_text("Mirror")
+                    .on_hover_text("Mirror Image")
                     .clicked()
                 {
                     actions.push(PreviewAction::SetTransform(Transform::new(
@@ -453,13 +453,13 @@ impl PreviewWindow {
                 bar_separator(ui);
                 ui.add_enabled_ui(false, |ui| {
                     for (glyph, name) in [
-                        (icon::STICKER, "Materials"),
+                        (icon::STACK, "Overlay"),
                         (icon::INFINITY, "Loop"),
-                        (icon::USER_CIRCLE_DASHED, "Virtual human"),
+                        (icon::USER_CIRCLE_DASHED, "Avatar"),
                         (icon::SMILEY, "Beauty"),
                     ] {
                         icon_button(ui, glyph, BUTTON, GLYPH, false)
-                            .on_disabled_hover_text(format!("{name}: {NOT_YET}"));
+                            .on_disabled_hover_text(format!("{name}: unavailable in Gimbly"));
                     }
                 });
                 bar_separator(ui);
@@ -487,7 +487,7 @@ impl PreviewWindow {
                 }
                 ui.add_enabled_ui(false, |ui| {
                     dropdown_icon(ui, icon::VIDEO_CAMERA)
-                        .on_disabled_hover_text(format!("Preview recording: {NOT_YET}"));
+                        .on_disabled_hover_text("Record: unavailable in Gimbly");
                 });
             },
         );

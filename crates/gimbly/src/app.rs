@@ -32,6 +32,30 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 const NOT_YET: &str = "Not implemented in Gimbly yet";
+// Left to right, as observed in the 2026-12-03 feature audit. These are
+// labels only, not links to vendor services or promises of future support.
+const TITLE_PLACEHOLDERS: [(&str, &str); 2] = [
+    (icon::PRESENTATION, "Digital Exhibition"),
+    (icon::COMPASS, "Explore"),
+];
+const TOOLBAR_PLACEHOLDERS: [(usize, &str, &str); 4] = [
+    (2, icon::VIDEO_CAMERA, "Record"),
+    (4, icon::SMILEY, "Beauty"),
+    (5, icon::CLOUD, "Cloud Storage"),
+    (6, icon::STACK, "Overlay"),
+];
+
+const MORE_TOOLS: [(&str, &str); 8] = [
+    (icon::WAVEFORM, "AI Magic Notes"),
+    (icon::INFINITY, "Loop"),
+    (icon::USER_CIRCLE_DASHED, "Avatar"),
+    (icon::ARTICLE, "Teleprompter"),
+    ("RTC", "RTC Remote Interaction"),
+    (icon::BROADCAST, "Remote Controller"),
+    (icon::KEYBOARD, "Global Hotkeys"),
+    ("OSC", "OSC"),
+];
+
 const HIGH_FPS_NOTES: &str = "High-fps Recording\n\n\
     1. The file holds the camera's own frames: rotation, mirror and the portrait crop are not applied.\n\
     2. The camera microphone is saved separately, as a WAV file with the same name.\n\
@@ -100,6 +124,7 @@ pub struct GimblyApp {
     always_on_top: bool,
     wayland: bool,
     tab: Tab,
+    more_tools_open: bool,
     ai_open: bool,
     focus_open: bool,
     /// Manual focus position the user dragged to, until the camera reports it.
@@ -181,6 +206,7 @@ impl GimblyApp {
             camera_restart: None,
             snapshot_results: channel(),
             always_on_top: false,
+            more_tools_open: false,
             wayland,
             tab: Tab::Console,
             ai_open: true,
@@ -572,7 +598,16 @@ impl GimblyApp {
             capture_format: self.status.format.as_deref(),
         };
         let changes = self.settings_window.show(ctx, &mut self.settings, view);
-        for change in &changes {
+        self.apply_settings_changes(ctx, &changes);
+        let suspended = self.settings_window.is_recording_hotkey();
+        if suspended != self.hotkeys_suspended {
+            self.hotkeys_suspended = suspended;
+            self.refresh_hotkeys(ctx);
+        }
+    }
+
+    fn apply_settings_changes(&mut self, ctx: &egui::Context, changes: &[Change]) {
+        for change in changes {
             match change {
                 Change::Output => self.output_changed(ctx),
                 Change::Hotkeys => {
@@ -584,11 +619,6 @@ impl GimblyApp {
         }
         if !changes.is_empty() {
             self.save_settings();
-        }
-        let suspended = self.settings_window.is_recording_hotkey();
-        if suspended != self.hotkeys_suspended {
-            self.hotkeys_suspended = suspended;
-            self.refresh_hotkeys(ctx);
         }
     }
 
@@ -875,7 +905,7 @@ impl GimblyApp {
                 }
                 let pinned = ui.add_enabled_ui(!self.wayland, |ui| {
                     icon_button(ui, icon::PUSH_PIN, 26.0, 15.0, self.always_on_top)
-                        .on_hover_text("Always on top")
+                        .on_hover_text("Sticky on Top")
                         .on_disabled_hover_text("Wayland leaves window stacking to the compositor")
                         .clicked()
                 });
@@ -890,14 +920,16 @@ impl GimblyApp {
                         .send_viewport_cmd(ViewportCommand::WindowLevel(level));
                 }
                 if icon_button(ui, icon::GEAR_SIX, 26.0, 16.0, self.settings_window.open)
-                    .on_hover_text("Software Settings")
+                    .on_hover_text("Set\nSoftware Settings")
                     .clicked()
                 {
                     self.settings_window.open = !self.settings_window.open;
                 }
                 ui.add_enabled_ui(false, |ui| {
-                    icon_button(ui, icon::RECORD, 26.0, 16.0, false)
-                        .on_disabled_hover_text(NOT_YET);
+                    for (glyph, name) in TITLE_PLACEHOLDERS.into_iter().rev() {
+                        icon_button(ui, glyph, 26.0, 16.0, false)
+                            .on_disabled_hover_text(format!("{name}: unavailable in Gimbly"));
+                    }
                 });
             },
         );
@@ -1068,18 +1100,20 @@ impl GimblyApp {
             self.set_sleep(!self.status.sleeping);
         }
 
-        let disabled = [
-            (2, icon::MONITOR, "View mode"),
-            (4, icon::ARROWS_CLOCKWISE, "Reset gimbal"),
-            (5, icon::WAVEFORM, "Audio"),
-            (6, icon::CHART_PIE_SLICE, "Performance"),
-            (7, icon::CARET_DOWN, "More tools"),
-        ];
-        for (i, glyph, name) in disabled {
+        for (i, glyph, name) in TOOLBAR_PLACEHOLDERS {
             place(ui, slot(i), Layout::default(), ("toolbar", i), |ui| {
                 ui.disable();
-                icon_button(ui, glyph, 36.0, 20.0, false)
-                    .on_disabled_hover_text(format!("{name}: {NOT_YET}"));
+                let button = icon_button(ui, glyph, 36.0, 20.0, false);
+                if glyph == icon::VIDEO_CAMERA {
+                    ui.painter().text(
+                        button.rect.right_bottom() - vec2(3.0, 10.0),
+                        Align2::CENTER_CENTER,
+                        icon::CARET_DOWN,
+                        font(9.0),
+                        TEXT,
+                    );
+                }
+                button.on_disabled_hover_text(format!("{name}: unavailable in Gimbly"));
             });
         }
         let clicked = place(ui, slot(3), Layout::default(), ("toolbar", 3), |ui| {
@@ -1096,6 +1130,64 @@ impl GimblyApp {
         if clicked {
             self.toggle_virtual_camera(ui.ctx());
         }
+        let glyph = if self.more_tools_open {
+            icon::CARET_UP
+        } else {
+            icon::CARET_DOWN
+        };
+        if place(ui, slot(7), Layout::default(), ("toolbar", 7), |ui| {
+            icon_button(ui, glyph, 36.0, 16.0, false)
+                .on_hover_text("More")
+                .clicked()
+        }) {
+            self.more_tools_open = !self.more_tools_open;
+        }
+        if self.more_tools_open
+            && let Some(change) = Self::more_tools(ui, &mut self.settings.hotkeys_enabled)
+        {
+            self.apply_settings_changes(ui.ctx(), &[change]);
+        }
+    }
+
+    fn more_tools(ui: &mut Ui, hotkeys_enabled: &mut bool) -> Option<Change> {
+        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::hover());
+        let bar = row.shrink2(vec2(8.0, 5.0));
+        ui.painter().rect_filled(bar, CornerRadius::same(7), CARD);
+        let step = bar.width() / MORE_TOOLS.len() as f32;
+        let mut change = None;
+        for (i, (glyph, name)) in MORE_TOOLS.into_iter().enumerate() {
+            let x = bar.left() + i as f32 * step;
+            if i != 0 {
+                ui.painter().rect_filled(
+                    Rect::from_center_size(pos2(x, bar.center().y), vec2(1.0, 14.0)),
+                    CornerRadius::ZERO,
+                    SEPARATOR_LIGHT,
+                );
+            }
+            let center = pos2(x + step / 2.0, bar.center().y);
+            let slot = Rect::from_center_size(center, Vec2::splat(36.0));
+            place(ui, slot, Layout::default(), ("more-tools", i), |ui| {
+                if glyph == icon::KEYBOARD {
+                    if icon_button(ui, glyph, 36.0, 20.0, *hotkeys_enabled)
+                        .on_hover_text(name)
+                        .clicked()
+                    {
+                        *hotkeys_enabled = !*hotkeys_enabled;
+                        change = Some(Change::Hotkeys);
+                    }
+                    return;
+                }
+                ui.disable();
+                let size = if matches!(glyph, "RTC" | "OSC") {
+                    11.0
+                } else {
+                    20.0
+                };
+                icon_button(ui, glyph, 36.0, size, false)
+                    .on_disabled_hover_text(format!("{name}: unavailable in Gimbly"));
+            });
+        }
+        change
     }
 
     fn card(&mut self, ui: &mut Ui) {
@@ -2134,6 +2226,74 @@ impl eframe::App for GimblyApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn placeholder_names_follow_the_audited_control_panel_order() {
+        assert_eq!(
+            TITLE_PLACEHOLDERS.map(|(_, name)| name),
+            ["Digital Exhibition", "Explore"]
+        );
+        // Slots 0, 1 and 3 belong to Preview, Sleep/Resume and Virtual Camera.
+        assert_eq!(
+            TOOLBAR_PLACEHOLDERS.map(|(slot, _, name)| (slot, name)),
+            [
+                (2, "Record"),
+                (4, "Beauty"),
+                (5, "Cloud Storage"),
+                (6, "Overlay"),
+            ]
+        );
+    }
+
+    #[test]
+    fn more_tools_match_the_audited_order() {
+        assert_eq!(
+            MORE_TOOLS.map(|(_, name)| name),
+            [
+                "AI Magic Notes",
+                "Loop",
+                "Avatar",
+                "Teleprompter",
+                "RTC Remote Interaction",
+                "Remote Controller",
+                "Global Hotkeys",
+                "OSC"
+            ]
+        );
+    }
+
+    #[test]
+    fn toolbar_keyboard_toggles_the_global_hotkeys_setting() {
+        let ctx = egui::Context::default();
+        let mut enabled = false;
+        let mut frame = |events| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(360.0, 46.0))),
+                events,
+                ..Default::default()
+            };
+            let mut change = None;
+            let mut output = ctx.run_ui(input, |ui| {
+                change = GimblyApp::more_tools(ui, &mut enabled);
+            });
+            output.textures_delta.clear();
+            (enabled, change)
+        };
+        let click = |x| {
+            let pos = pos2(x, 23.0);
+            let button = |pressed| egui::Event::PointerButton {
+                pos,
+                pressed,
+                button: egui::PointerButton::Primary,
+                modifiers: egui::Modifiers::NONE,
+            };
+            vec![egui::Event::PointerMoved(pos), button(true), button(false)]
+        };
+        assert_eq!(frame(vec![]), (false, None));
+        assert_eq!(frame(click(288.0)), (true, Some(Change::Hotkeys)));
+        assert_eq!(frame(click(331.0)), (true, None)); // OSC is disabled.
+        assert_eq!(frame(click(288.0)), (false, Some(Change::Hotkeys)));
+    }
 
     #[test]
     fn a_restarting_camera_is_reopened_once_it_went_away() {

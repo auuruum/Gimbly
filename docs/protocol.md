@@ -34,7 +34,7 @@ Framed message on selector 2 (little-endian):
 | 4-5 | header length, `0c 00` |
 | 6-7 | CRC-16 of bytes 0-11 with this field zero |
 | 8 | source: `0a` host |
-| 9 | destination: `04` gimbal, `02` camera |
+| 9 | destination: `04` gimbal, `02` camera, `0d` system |
 | 10-11 | command |
 | 12-13 | data length |
 | 14-15 | CRC-16 of the length, two zero bytes and the data |
@@ -200,6 +200,14 @@ Vox Wireless Mic attached. Note:
 | Read | status block offsets 19, 33 and 45 | |
 
 Note: [mirror, reversed and indicator](clean-room/2026-11-28-mirror-reversed-indicator.md).
+
+## Firmware Version
+
+| Action | Message | Data |
+| --- | --- | --- |
+| Read firmware version | `08 04 → 0d`, reply wanted | no data; reply 8 bytes, the four version parts last first (`01 0b 05 06` is 6.5.11.1), then four zero bytes |
+
+Note: [firmware version](clean-room/2026-12-16-firmware-version.md).
 
 ## Human Tracking
 

@@ -1,5 +1,6 @@
 //! The More tab: Device Sleep, Gesture Control, Voice Control, Audio,
-//! Mirror Image, View and Gimbal Reversed and Indicator Status.
+//! Mirror Image, View and Gimbal Reversed, Indicator Status and the
+//! firmware version.
 
 use super::view_exposure::slider_row;
 use super::view_gimbal::{menu_entry, menu_frame, question};
@@ -153,6 +154,8 @@ impl GimblyApp {
         self.orientation(ui);
         divider(ui);
         self.indicator(ui);
+        divider(ui);
+        self.firmware(ui);
         divider(ui);
         if self.more_ui.unsaved && !ui.input(|i| i.pointer.any_down()) {
             self.more_ui.unsaved = false;
@@ -818,6 +821,26 @@ impl GimblyApp {
         if let Some(command) = command {
             self.gimbal(command);
         }
+    }
+
+    /// The camera's firmware version, read once on connect. There is no
+    /// Update button: Gimbly does not write firmware.
+    fn firmware(&self, ui: &mut Ui) {
+        if !self.supports(Feature::Firmware) {
+            return;
+        }
+        let version = self.status.firmware.as_deref().map(|v| format!("v{v}"));
+        band(ui, CARD, more_margin(), |ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
+            ui.add_space(10.0);
+            ui.label(egui::RichText::new("Firmware Version").size(15.0));
+            ui.label(
+                egui::RichText::new(version.as_deref().unwrap_or("Not read yet"))
+                    .size(12.0)
+                    .color(TEXT_DIM),
+            );
+            ui.add_space(6.0);
+        });
     }
 
     fn more_dialogs(&mut self, ctx: &egui::Context) {

@@ -18,25 +18,36 @@ Tech.
 
 | Camera | 🪟 Windows | 🐧 Linux | 🍎 macOS |
 | :--- | :---: | :---: | :---: |
-| 📷 **OBSBOT Tiny 3 Lite** | ✅ | ✅ | 🚧 |
+| 📷 **OBSBOT Tiny 3 Lite** | ✅ | ✅ | ❔ |
 | 📷 Other OBSBOT models | ❔ | ❔ | ❔ |
 
 ### 📷 OBSBOT Tiny 3 Lite
 
 | Feature | 🪟 Windows | 🐧 Linux | 🍎 macOS |
 | :--- | :---: | :---: | :---: |
-| 🕹️ Gimbal joystick and drag-to-turn | ✅ | ✅ | 🚧 |
-| 🎯 Gimbal reset | ✅ | ✅ | 🚧 |
-| 🔍 Zoom 1×–4× | ✅ | ✅ | 🚧 |
-| 🖼️ Field of view (Wide / Medium / Narrow) | ✅ | ✅ | 🚧 |
-| 📌 Presets | ✅ | ✅ | 🚧 |
-| 💤 Sleep / wake | ✅ | ✅ | 🚧 |
-| 🎥 Virtual camera | ✅ | ✅ | 🚧 |
-| 🤖 AI tracking | 🗓️ | 🗓️ | 🗓️ |
-| 🎨 Image settings | 🗓️ | 🗓️ | 🗓️ |
-| ⏺️ Recording | 🗓️ | 🗓️ | 🗓️ |
+| 🕹️ Gimbal joystick and drag-to-turn | ✅ | ✅ | ❔ |
+| 🎯 Gimbal reset | ✅ | ✅ | ❔ |
+| 🔍 Zoom 1×–4× | ✅ | ✅ | ❔ |
+| 🖼️ Field of view (Wide / Medium / Narrow) | ✅ | ✅ | ❔ |
+| 📌 Presets | ✅ | ✅ | ❔ |
+| 💤 Sleep / wake | ✅ | ✅ | ❔ |
+| 🎥 Virtual camera | ✅ | ✅ | ❔ |
+| 🤖 AI tracking (human, object, zone, sound) | ✅ | ❔ | ❔ |
+| 🎨 Image settings (HDR, focus, exposure, white balance, image) | ✅ | ❔ | ❔ |
+| ✋ Gesture and voice control, audio | ✅ | ❔ | ❔ |
+| ⏺️ High-fps recording | ✅ | ❔ | ❔ |
+| ⌨️ Global hotkeys | ✅ | ❔ | ❔ |
 
-✅ tested on real hardware · 🚧 in progress · 🗓️ planned · ❔ not tested yet
+✅ tested on real hardware · ❔ not tested yet
+
+### 🍎 macOS
+
+Gimbly builds for macOS but has **never been run on a Mac**, so expect it
+not to work. The maintainer has no Mac. The virtual camera also needs a
+signed and notarized system extension, which needs an Apple Developer
+account. If you have a Mac and want to help, try a build from source and
+open an issue or a pull request with what you found. See
+[CONTRIBUTING.md](CONTRIBUTING.md#build-and-run).
 
 Full test results are in [docs/devices.md](docs/devices.md). Tried another
 camera? See [CONTRIBUTING.md](CONTRIBUTING.md#tested-a-camera). To add
@@ -44,7 +55,7 @@ support for your model, follow [docs/adding-a-camera.md](docs/adding-a-camera.md
 
 ## Status
 
-Early development. Capture backends use Media Foundation on Windows,
+Capture backends use Media Foundation on Windows,
 V4L2 on Linux and AVFoundation on macOS. Linux supports native Wayland
 and X11. Virtual camera setup uses DirectShow on Windows, v4l2loopback on
 Linux and a signed Core Media I/O system extension on macOS.
@@ -56,8 +67,8 @@ terminal instructions. To see the tracking box in the preview, install the
 udev rule described there so Gimbly can read the camera's serial port.
 
 Live preview, rotate and mirror, snapshots, camera controls and Software
-Settings share the same app interface. AI tracking, image settings and
-recording are planned. See [CONTRIBUTING.md](CONTRIBUTING.md#build-and-run)
+Settings share the same app interface. Buttons that are greyed out in the
+app are not implemented yet. See [CONTRIBUTING.md](CONTRIBUTING.md#build-and-run)
 for setup and [docs/devices.md](docs/devices.md) for hardware verification.
 
 ## How it is built

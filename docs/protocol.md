@@ -342,6 +342,8 @@ the official app's reset writes.
 | Sharpness | `PU_SHARPNESS_CONTROL` (8) |
 
 A sleeping camera answers reads with `c0 63`, which is out of range.
+Linux keeps that answer after the camera wakes, so Gimbly reads these only
+from an awake camera ([Linux settings](clean-room/2026-12-22-linux-settings.md)).
 
 Note: [image](clean-room/2026-11-28-image.md).
 

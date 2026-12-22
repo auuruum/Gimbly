@@ -40,14 +40,22 @@ Tech.
 
 ✅ tested on real hardware · ❔ not tested yet
 
-### 🍎 macOS
+### 🍎 macOS: help wanted
 
-Gimbly builds for macOS but has **never been run on a Mac**, so expect it
-not to work. The maintainer has no Mac. The virtual camera also needs a
-signed and notarized system extension, which needs an Apple Developer
-account. If you have a Mac and want to help, try a build from source and
-open an issue or a pull request with what you found. See
-[CONTRIBUTING.md](CONTRIBUTING.md#build-and-run).
+macOS support is **unfinished**. The code is written and builds in CI, but
+nobody has run it on a Mac yet, so expect to find things that need fixing.
+The maintainer has no Mac, so this part needs contributors.
+
+If you have a Mac, you can help with any of these:
+
+- Build Gimbly from source, start it, and report what works and what breaks.
+- Check the preview, gimbal, zoom, and image controls with a real camera.
+- Fix what you find and open a pull request.
+- Test the virtual camera. It needs a signed system extension, which
+  requires an Apple Developer account. The rest of the app does not.
+
+Start with the [macOS build steps](CONTRIBUTING.md#macos), then open an
+[issue](https://github.com/auuruum/Gimbly/issues) or a pull request.
 
 Full test results are in [docs/devices.md](docs/devices.md). Tried another
 camera? See [CONTRIBUTING.md](CONTRIBUTING.md#tested-a-camera). To add

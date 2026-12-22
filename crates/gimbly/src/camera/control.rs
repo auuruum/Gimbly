@@ -111,7 +111,7 @@ impl<T: Transport> Channel<T> {
         let exposure = self.read_exposure().ok();
         let exposure_curve = self.read_exposure_curve().ok();
         let white_balance = self.read_white_balance().ok();
-        let image = self.read_image().ok();
+        let image = view.and_then(|view| self.read_image_awake(view.sleeping));
         let mut status = shared.status();
         status.ai_mode = view.and_then(|view| view.ai_mode);
         status.auto_zoom = view.and_then(|view| view.auto_zoom);
@@ -274,6 +274,16 @@ impl<T: Transport> Channel<T> {
             *value = image_value(read).ok_or("Camera returned an unknown image value")?;
         }
         Ok(ImageAdjust::from_values(values))
+    }
+
+    /// The Image values of an awake camera. Linux's `uvcvideo` caches the
+    /// first answer to a control read, so asking a sleeping camera would
+    /// keep its garbage until the control is written or the camera replugged.
+    fn read_image_awake(&mut self, sleeping: bool) -> Option<ImageAdjust> {
+        if sleeping {
+            return None;
+        }
+        self.read_image().ok()
     }
 
     fn read_exposure_curve(&self) -> Result<Vec<[u8; 2]>, String> {
@@ -1462,7 +1472,9 @@ fn commands_loop(
                     shared.status().white_balance = Some(wb);
                     repaint();
                 }
-                if let Ok(image) = xu.read_image() {
+                // `retry` was false for a sleeping camera, but it may have just dozed off.
+                let sleeping = view.is_none_or(|view| view.sleeping);
+                if let Some(image) = xu.read_image_awake(sleeping) {
                     shared.status().image = Some(image);
                     repaint();
                 }
@@ -1716,6 +1728,9 @@ pub(super) fn report(xu: &mut Channel<impl Transport>) -> Vec<String> {
                 xu.read_exposure_curve()
             ),
             Feature::WhiteBalance => format!("{:?}", xu.read_white_balance()),
+            Feature::Image if view.is_none_or(|view| view.sleeping) => {
+                "not read: the camera is asleep or did not report its state".into()
+            }
             Feature::Image => format!("{:?}", xu.read_image()),
             Feature::DeviceSleep => format!("{:?}", view.map(|v| v.device_sleep)),
             Feature::VoiceControl => format!("{:?}", view.map(|v| v.voice_control)),
@@ -1838,6 +1853,48 @@ mod tests {
         assert_eq!(image_value(0x63c0), None);
         assert_eq!(image_value(101), None);
         assert_eq!(image_value(-1), None);
+    }
+
+    /// Like `uvcvideo`: the first read of a control is kept and repeated.
+    struct CachingCamera {
+        sleeping: bool,
+        cached: Option<i32>,
+    }
+
+    impl super::Transport for CachingCamera {
+        fn read(
+            &self,
+            _selector: u32,
+            block: &mut [u8; super::vendor::MESSAGE_LEN],
+        ) -> Result<usize, String> {
+            Ok(block.len())
+        }
+
+        fn write(
+            &self,
+            _selector: u32,
+            _block: &mut [u8; super::vendor::MESSAGE_LEN],
+        ) -> Result<(), String> {
+            Ok(())
+        }
+
+        fn get_processing(&mut self, _control: super::Processing) -> Result<i32, String> {
+            let answer = if self.sleeping { 0x63c0 } else { 50 };
+            Ok(*self.cached.get_or_insert(answer))
+        }
+    }
+
+    #[test]
+    fn sleeping_camera_is_not_asked_for_image_values() {
+        let mut xu = super::Channel::open(CachingCamera {
+            sleeping: true,
+            cached: None,
+        })
+        .unwrap();
+        assert_eq!(xu.read_image_awake(true), None);
+        xu.transport.sleeping = false;
+        let image = xu.read_image_awake(false).map(|image| image.values());
+        assert_eq!(image, Some([50; 4]));
     }
 
     #[test]

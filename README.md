@@ -14,6 +14,19 @@ Rust with egui.
 **Unofficial.** Gimbly is not made, approved, or supported by OBSBOT or Remo
 Tech.
 
+<p align="center">
+  <img src="docs/images/console.png" alt="Console tab with high-fps recording and AI tracking controls" width="240">
+  <img src="docs/images/gimbal.png" alt="Console tab with presets, the gimbal joystick, zoom and field of view" width="240">
+  <img src="docs/images/image.png" alt="Image tab with HDR, focus and exposure controls" width="240">
+</p>
+
+<details>
+<summary>Software Settings</summary>
+<p align="center">
+  <img src="docs/images/settings.png" alt="General page of the Software Settings window" width="640">
+</p>
+</details>
+
 ## Supported webcams
 
 | Camera | 🪟 Windows | 🐧 Linux | 🍎 macOS |
@@ -60,6 +73,25 @@ Start with the [macOS build steps](CONTRIBUTING.md#macos), then open an
 Full test results are in [docs/devices.md](docs/devices.md). Tried another
 camera? See [CONTRIBUTING.md](CONTRIBUTING.md#tested-a-camera). To add
 support for your model, follow [docs/adding-a-camera.md](docs/adding-a-camera.md).
+
+## Install
+
+Gimbly is source code only: there are no ready-made downloads. Building it
+needs [Git](https://git-scm.com) and stable [Rust](https://rustup.rs) 1.95 or
+newer. On Windows, Rust also needs the Visual Studio C++ Build Tools, which
+its installer offers to set up. On Linux, first install the
+[Wayland development libraries](CONTRIBUTING.md#linux-wayland-and-x11).
+
+```sh
+git clone https://github.com/auuruum/Gimbly.git
+cd Gimbly
+cargo dev
+```
+
+`cargo dev` builds everything in release mode and starts Gimbly. The program
+is then in `target/release`. Close OBSBOT Center and other apps that use the
+camera first. Linux desktop integration and macOS steps are in
+[CONTRIBUTING.md](CONTRIBUTING.md#build-and-run).
 
 ## Status
 

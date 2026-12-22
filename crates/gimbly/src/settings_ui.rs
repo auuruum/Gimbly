@@ -652,6 +652,11 @@ impl SettingsWindow {
             link(ui, "Privacy Policy")
                 .on_hover_text("Gimbly has no account, no telemetry and sends nothing anywhere.");
         });
+        ui.add_space(6.0);
+        dim(
+            ui,
+            "Unofficial app. Not made, approved or supported by OBSBOT or Remo Tech.",
+        );
         ui.add_space(12.0);
         disabled(ui, NOT_YET, |ui| {
             row(
